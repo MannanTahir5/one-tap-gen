@@ -1,6 +1,6 @@
 # ONETAPGEN — One Tap. Endless Possibilities.
 
-An administrator-only **dynamic QR generation and management** application. Every QR embeds a permanent ONETAPGEN `/r/<identifier>` URL; its destination lives in Supabase PostgreSQL and can be edited repeatedly without changing the printed code. Printed cards can include a unique one-time activation code for public self-activation.
+An administrator-only **dynamic QR generation and management** application. Every QR embeds a permanent ONETAPGEN `/r/<identifier>` URL; its destination lives in Supabase PostgreSQL and can be edited repeatedly without changing the printed code. Public activation requires both the QR identifier and its matching activation code.
 
 **Not ecommerce. No customer accounts. No NFC.**
 
@@ -8,12 +8,12 @@ An administrator-only **dynamic QR generation and management** application. Ever
 
 - Email/password administrator login via Supabase Auth plus a private `admin_users` allowlist.
 - Single generation and batch generation (1–1,000 codes **per request**, inserts in chunks of 100).
-- Cryptographically random 16-character URL-safe QR IDs and 24-character activation codes (120-bit randomness).
-- One-time public activation backed by atomic PostgreSQL updates; signed, short-lived verification token.
+- Cryptographically random 8-character URL-safe QR IDs and 6-character activation codes (legacy 24-character codes are also accepted).
+- Public activation by matching QR identifier and activation code, backed by atomic PostgreSQL updates and a signed, short-lived verification token.
 - Secure code storage: keyed HMAC for lookup + AES-256-GCM encryption for administrator printing/export.
 - Permanent non-cached 302 QR redirects; `generated`, `inactive`, `active`, `disabled` statuses.
 - Admin search/filter, exact activation-code search, pagination, batch filtering, status changes, bulk activation, unlimited URL editing.
-- Individual high-resolution PNG; bulk ZIP of PNGs; A4 PDF with QR ID and activation code; administrator CSV export.
+- Individual high-resolution PNG; bulk ZIP of PNGs; separate A4 QR-code and identifier/activation-code PDFs; administrator CSV export.
 - Color customization with minimum 7:1 contrast, optional center logo stored in private Supabase Storage.
 - Responsive public activation flow, admin dashboard, activation reports and branding settings.
 
@@ -100,7 +100,7 @@ ACTIVATION_HASH_KEY=PASTE_FIRST_GENERATED_KEY
 ACTIVATION_ENCRYPTION_KEY=PASTE_SECOND_GENERATED_KEY
 ```
 
-**Critical:** Do not change the last two keys after generating codes. Otherwise previously issued activation codes can no longer be verified or decrypted. Back up the keys securely. Never commit `.env.local` to Git or expose it online.
+**Critical:** Do not change the last two keys after generating codes. Otherwise previously issued activation codes can no longer be verified or decrypted. Back up the keys securely. Never commit `.env.local` to Git or expose it online. The identifier/activation-code PDF contains claim credentials; store and distribute it securely.
 
 ### 7. Run locally
 
@@ -114,14 +114,14 @@ Open `http://localhost:3000` in your browser. Admin login: `http://localhost:300
 
 1. Log in to `/admin/login` with the administrator account you created in Supabase.
 2. Open **Generate QR**; choose quantity **1**; click **Generate**.
-3. Open **All QR Codes**, click **Details / Edit**, and copy the activation code.
-4. Open a separate private browser window at `/activate`.
-5. Enter the code, then enter `https://example.com` as the destination.
+3. Open **All QR Codes**, click **Details / Edit**, and copy the QR identifier and its activation code.
+4. Open a separate private browser window at `/activate` and enter both values.
+5. Enter `https://example.com` as the destination.
 6. Open the QR's `/r/<identifier>` URL — it should return a redirect to `example.com`.
 7. Return to **All QR Codes**, edit the active QR destination to a second HTTPS URL, save, and scan/open **the same permanent QR URL again**.
 8. Check that the new destination opens, without generating a new QR.
 9. Disable the QR and verify it shows a disabled status page. Re-enable and verify the original active destination is restored.
-10. Try reusing the activation code. It must be rejected.
+10. Try activating again with the same QR identifier. It must be rejected.
 
 **WARNING:** When `APP_BASE_URL=http://localhost:3000`, generated QR codes only work on the local computer. Do not print or distribute final customer cards until the deployed production `APP_BASE_URL` is set to your actual public HTTPS domain. The database does not store the permanent URL; it is derived from `APP_BASE_URL`. Changing the domain later will break printed QR URLs unless you preserve redirects from the original domain.
 
@@ -133,11 +133,12 @@ npm run typecheck
 npm run build
 ```
 
-Optional **destructive** live activation test (uses up a fresh code):
+Optional **destructive** live activation test (activates one fresh QR):
 
 ```powershell
 $env:APP_BASE_URL='http://localhost:3000'
-$env:TEST_ACTIVATION_CODE='PASTE-FRESH-ACTIVATION-CODE'
+$env:TEST_QR_IDENTIFIER='PASTE-FRESH-QR-IDENTIFIER'
+$env:TEST_ACTIVATION_CODE='PASTE-MATCHING-ACTIVATION-CODE'
 $env:TEST_DESTINATION_URL='https://example.com'
 node scripts/smoke-activation.mjs
 ```
@@ -159,7 +160,7 @@ This smoke script requires the app to be running and the database to be configur
 ## Design decisions and restrictions
 
 - **Permanent URL:** `APP_BASE_URL + '/r/' + qr_identifier`; use HTTP **302**, `Cache-Control: no-store`.
-- **One-time activation:** verified code yields a signed session token (10-minute expiry); final activation is atomic in PostgreSQL; old codes cannot reclaim Active/Disabled records.
+- **Activation:** a matching QR identifier and activation code yield a signed session token (10-minute expiry); final activation is atomic in PostgreSQL; Active/Disabled records cannot be reclaimed.
 - **Status transitions:** Generated → Inactive when marked issued; Generated/Inactive → Active on valid activation; any non-disabled → Disabled with previous status preserved; Disabled → previous status on enable.
 - **Admin activation:** Admin may set one destination for selected Generated/Inactive QR codes, which permanently consumes their activation codes.
 - **Public URLs:** Only HTTP/HTTPS links with public domain names, without embedded credentials, are allowed. Wi-Fi, SMS, mailto:, tel: and plain text are category labels only: use a separate HTTPS landing page, not a static QR payload. No hosted content CMS is included.
@@ -167,7 +168,7 @@ This smoke script requires the app to be running and the database to be configur
 - **Bulk limits:** Up to 1,000 per generation request and up to 1,000 per export. For larger totals, run multiple batches. Generation is chunked and tracks partial failures; it is not a durable queue or background job system. For sustained high-volume production, move batch work to a managed queue/worker.
 - **Search:** Full activation code search is exact-match by keyed HMAC; partial activation-code search is intentionally not available. Search by QR ID/destination supports substring matching.
 - **Logo storage:** Uploaded logo is private Supabase Storage; only authorized server-side export routines fetch it. QR image exports are protected administrator routes.
-- **CSV export:** Only available to administrator, contains sensitive activation codes. Store printed sheets/CSV files securely.
+- **Credential exports:** Identifier/activation-code PDFs and CSVs contain claim credentials. Only administrators can download them; store and distribute these files securely.
 - **Application keys:** Do not rotate encryption or HMAC keys without a careful migration strategy; existing activations rely on them.
 - **Open redirect risk:** ONETAPGEN intentionally redirects to administrator/customer-supplied public HTTPS URLs. Validation reduces unsafe schemes, but phishing/abuse is possible. Before a public launch, implement monitoring, takedown procedures and acceptable-use controls appropriate to your business.
 - **DB rate limiter cleanup:** Periodically run `delete from public.public_rate_limits where window_start < now() - interval '2 days';` as a protected maintenance action; otherwise rate-limit rows grow over time.

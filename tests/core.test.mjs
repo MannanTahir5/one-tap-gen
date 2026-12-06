@@ -1,20 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
-import {makeIdentifier,makeActivationCode,normalizeCode,codeHash,encryptCode,decryptCode,validDestination,makeToken,verifyToken,noStoreHeaders} from '../src/lib/core.ts';
+import {makeIdentifier,normalizeIdentifier,makeActivationCode,normalizeCode,codeHash,encryptCode,decryptCode,validDestination,makeToken,verifyToken,noStoreHeaders} from '../src/lib/core.ts';
 const key='test-only-hmac-key-not-for-production';
 const encryptionKey=randomBytes(32).toString('base64');
 const own='https://onetapgen.com';
-test('identifiers are URL-safe, 16 characters, random',()=>{
+test('new identifiers are URL-safe, 8 characters, and unique in a sample',()=>{
  const ids=Array.from({length:10000},makeIdentifier);
  assert.equal(new Set(ids).size,ids.length);
- assert.ok(ids.every(x=>/^[A-Za-z0-9_-]{16}$/.test(x)));
+ assert.ok(ids.every(x=>/^[A-HJ-NP-Z2-9]{8}$/.test(x)));
 });
-test('activation codes have consistent 120-bit representation and no duplicates',()=>{
- const values=Array.from({length:10000},makeActivationCode);
- assert.equal(new Set(values).size,values.length);
- assert.ok(values.every(x=>/^([A-HJ-NP-Z2-9]{6}-){3}[A-HJ-NP-Z2-9]{6}$/.test(x)));
- assert.ok(values.every(x=>normalizeCode(x).length===24));
+test('QR identifiers normalize and retain support for existing lengths',()=>{
+ assert.equal(normalizeIdentifier(' abc234 '),'ABC234');
+ assert.equal(normalizeIdentifier(' abcdef23 '),'ABCDEF23');
+ assert.equal(normalizeIdentifier(' abcdef23456789ab '),'ABCDEF23456789AB');
+ assert.equal(normalizeIdentifier('ABCD'),'');
+ assert.equal(normalizeIdentifier(123),'');
+});
+test('activation codes are six-character values accepted by the normalizer',()=>{
+ const values=Array.from({length:1000},makeActivationCode);
+ assert.ok(values.every(x=>/^[A-HJ-NP-Z2-9]{6}$/.test(x)));
+ assert.ok(values.every(x=>normalizeCode(x)===x));
 });
 test('activation code normalization and exact hashes',()=>{
  const c=makeActivationCode();

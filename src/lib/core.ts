@@ -2,9 +2,18 @@ import {randomBytes, createCipheriv, createDecipheriv, createHmac, timingSafeEqu
 
 export function makeIdentifier(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = randomBytes(6);
+  const bytes = randomBytes(8);
 
   return Array.from(bytes, b => alphabet[b & 31]).join('');
+}
+
+export function normalizeIdentifier(value: unknown): string {
+  if (typeof value !== 'string') return '';
+
+  const normalized = value.trim().toUpperCase();
+  return /^(?:[A-HJ-NP-Z2-9]{6}|[A-HJ-NP-Z2-9]{8}|[A-HJ-NP-Z2-9]{16})$/.test(normalized)
+    ? normalized
+    : '';
 }
 
 export function makeActivationCode(): string {

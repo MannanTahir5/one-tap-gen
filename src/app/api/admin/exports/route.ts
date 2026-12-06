@@ -32,7 +32,7 @@ const csvCell=(value:unknown)=>{
   if(/^[=+@\-\t\r]/.test(s))s="'"+s;
   return '"'+s.replace(/"/g,'""')+'"';
 };
-async function pdfBuffer(rows:Row[],style:ReturnType<typeof parseStyle>,logo:Buffer|null){
+async function qrPdfBuffer(rows:Row[],style:ReturnType<typeof parseStyle>,logo:Buffer|null){
   const doc=new PDFDocument({size:'A4',margin:0,compress:true,autoFirstPage:false});
   const chunks:Buffer[]=[];
   const done=new Promise<Buffer>((resolve,reject)=>{
@@ -45,25 +45,43 @@ async function pdfBuffer(rows:Row[],style:ReturnType<typeof parseStyle>,logo:Buf
     const col=i%cols,row=Math.floor((i%(cols*rowsPerPage))/cols);
     const x=margin+col*(cellW+gap), y=margin+row*(cellH+gap);
     doc.roundedRect(x,y,cellW,cellH,8).lineWidth(.5).strokeColor('#d9dfe9').stroke();
-    const image = await qrImageWithId(
-  baseUrl() + '/r/' + rows[i].qr_identifier,
-  rows[i].qr_identifier,
-  style,
-  600,
-  logo
-);
-
-const imgSize = 133;
-const imgX = x + (cellW - imgSize) / 2;
-
-doc.image(image, imgX, y + 8, {
-  width: imgSize
-});
-    
-    doc.font('Helvetica-Bold').fontSize(8.6).fillColor('#111827')
-      .text(decryptCode(rows[i].activation_code_encrypted,process.env.ACTIVATION_ENCRYPTION_KEY!),x+3,y+169,{width:cellW-6,align:'center'});
-    doc.font('Helvetica').fontSize(6.5).fillColor('#64748b')
-      .text('Activate: '+baseUrl().replace(/^https?:\/\//,'')+'/activate',x+5,y+181,{width:cellW-10,align:'center'});
+    const image=await qrImage(baseUrl()+'/r/'+rows[i].qr_identifier,style,600,logo);
+    const imgSize=145;
+    doc.image(image,x+(cellW-imgSize)/2,y+7,{width:imgSize});
+    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#111827')
+      .text(rows[i].qr_identifier,x+3,y+cellH-23,{width:cellW-6,align:'center'});
+  }
+  doc.end();
+  return done;
+}
+async function credentialsPdfBuffer(rows:Row[]){
+  const doc=new PDFDocument({size:'A4',margin:0,compress:true,autoFirstPage:false});
+  const chunks:Buffer[]=[];
+  const done=new Promise<Buffer>((resolve,reject)=>{
+    doc.on('data',(v:Buffer)=>chunks.push(v));doc.on('end',()=>resolve(Buffer.concat(chunks)));doc.on('error',reject);
+  });
+  const margin=40,tableWidth=515,rowHeight=22,rowsPerPage=30;
+  const drawPage=(pageRows:Row[])=>{
+    doc.addPage();
+    doc.font('Helvetica-Bold').fontSize(18).fillColor('#111827')
+      .text('QR Identifiers and Activation Codes',margin,32,{width:tableWidth,align:'center'});
+    const headerY=65;
+    doc.rect(margin,headerY,tableWidth,rowHeight).fill('#eaf0f8');
+    doc.font('Helvetica-Bold').fontSize(9).fillColor('#334155')
+      .text('QR Identifier',margin+10,headerY+7,{width:230})
+      .text('Activation Code',margin+270,headerY+7,{width:230});
+    pageRows.forEach((item,index)=>{
+      const y=headerY+rowHeight*(index+1);
+      if(index%2===1) doc.rect(margin,y,tableWidth,rowHeight).fill('#f8fafc');
+      doc.moveTo(margin,y+rowHeight).lineTo(margin+tableWidth,y+rowHeight).lineWidth(.3).strokeColor('#d9dfe9').stroke();
+      doc.font('Helvetica').fontSize(9).fillColor('#475569')
+        .text(item.qr_identifier,margin+10,y+7,{width:230});
+      doc.font('Helvetica-Bold').fontSize(10).fillColor('#111827')
+        .text(decryptCode(item.activation_code_encrypted,process.env.ACTIVATION_ENCRYPTION_KEY!),margin+270,y+6,{width:230});
+    });
+  };
+  for(let start=0;start<rows.length;start+=rowsPerPage){
+    drawPage(rows.slice(start,start+rowsPerPage));
   }
   doc.end();
   return done;
@@ -72,7 +90,7 @@ export async function GET(req:NextRequest){
   try{
     await requireAdmin();
     const format=req.nextUrl.searchParams.get('format')||'pdf';
-    if(!['pdf','zip','csv'].includes(format))return fail('Unsupported export format.');
+    if(!['pdf','credentials-pdf','zip','csv'].includes(format))return fail('Unsupported export format.');
     const rows=await loadRows(req);
     const stamp=new Date().toISOString().slice(0,10);
     if(format==='csv') {
@@ -82,10 +100,14 @@ export async function GET(req:NextRequest){
       ].join('\r\n');
       return new Response(content,{headers:headers(`ONETAPGEN-${stamp}.csv`,'text/csv; charset=utf-8')});
     }
+    if(format==='credentials-pdf'){
+      const output=await credentialsPdfBuffer(rows);
+      return new Response(new Uint8Array(output),{headers:headers(`ONETAPGEN-identifiers-activation-codes-${stamp}.pdf`,'application/pdf')});
+    }
     const style=parseStyle(req.nextUrl.searchParams),logo=await logoBytes(style);
     if(format==='pdf') {
-      const output=await pdfBuffer(rows,style,logo);
-      return new Response(new Uint8Array(output),{headers:headers(`ONETAPGEN-print-${stamp}.pdf`,'application/pdf')});
+      const output=await qrPdfBuffer(rows,style,logo);
+      return new Response(new Uint8Array(output),{headers:headers(`ONETAPGEN-QR-codes-${stamp}.pdf`,'application/pdf')});
     }
     const archive=new JSZip();
     for(const r of rows){

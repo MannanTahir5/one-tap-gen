@@ -11,7 +11,7 @@ export function errorResponse(e:unknown){
   return fail('The operation could not be completed. Please try again.',500);
 }
 export async function withAdmin<T>(fn:()=>Promise<T>):Promise<T|NextResponse>{await requireAdmin();return fn();}
-export async function publicLimit(request:NextRequest,purpose:string,codeHash?:string):Promise<boolean>{
+export async function publicLimit(request:NextRequest,purpose:string,subjectKey?:string):Promise<boolean>{
   const key=process.env.ACTIVATION_HASH_KEY!;
   // On Vercel, x-forwarded-for originates at a trusted edge. Configure a trusted reverse proxy for self-hosting.
   const ip=(request.headers.get('x-real-ip')||request.headers.get('x-forwarded-for')?.split(',')[0]||'unknown').trim().slice(0,100);
@@ -31,8 +31,8 @@ export async function publicLimit(request:NextRequest,purpose:string,codeHash?:s
       return false;
     }
   }
-  if(codeHash){
-    const check=await db.rpc('check_public_rate_limit',{p_key:digest(purpose+':code:'+codeHash),p_limit:5,p_window_seconds:60});
+  if(subjectKey){
+    const check=await db.rpc('check_public_rate_limit',{p_key:digest(purpose+':subject:'+subjectKey),p_limit:5,p_window_seconds:60});
     if(check.error||check.data!==true) return false;
   }
   return true;

@@ -6,7 +6,7 @@ export const dynamic='force-dynamic';
 export const revalidate=0;
 export async function GET(_req:NextRequest,{params}:{params:Promise<{identifier:string}>}){
   const {identifier}=await params;
-  if(!/^[A-Za-z0-9_-]{16}$/.test(identifier)) return statusPage('This QR code was not found.',404);
+  if(!/^(?:[A-HJ-NP-Z2-9]{6}|[A-HJ-NP-Z2-9]{8}|[A-HJ-NP-Z2-9]{16})$/i.test(identifier)) return statusPage('This QR code was not found.',404);
   try {
     const {data,error}=await serviceDb().from('qr_codes').select('status,destination_url').eq('qr_identifier',identifier).maybeSingle();
     if(error) throw error;

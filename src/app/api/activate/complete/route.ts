@@ -8,7 +8,7 @@ export async function POST(req:NextRequest){
     if(!await publicLimit(req,'complete')) return fail('Too many requests. Try again later.',429);
     const {token,url}=await req.json();
     const payload=verifyToken(token,process.env.ACTIVATION_HASH_KEY!);
-    if(!payload) return fail('Your activation session has expired. Verify the code again.',400);
+    if(!payload) return fail('Your activation session has expired. Verify the QR identifier and activation code again.',400);
     const destination=validDestination(url,baseUrl());
     const {data,error}=await serviceDb().rpc('activate_qr_once',{p_qr_id:payload.id,p_activation_hash:payload.hash,p_destination:destination});
     if(error) throw error;
