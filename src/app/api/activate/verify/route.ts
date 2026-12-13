@@ -17,7 +17,8 @@ export async function POST(req:NextRequest){
       .eq('activation_code_hash',hash)
       .maybeSingle();
     if(error) throw error;
-    if(!data||data.activation_code_consumed_at||!['generated','inactive'].includes(data.status)) return fail('Invalid QR identifier or activation code.',400);
-    return ok({identifier:data.qr_identifier,token:makeToken({id:data.id,hash:data.activation_code_hash},process.env.ACTIVATION_HASH_KEY!)});
+    if(!data||!['generated','inactive','active'].includes(data.status)||(data.status!=='active'&&data.activation_code_consumed_at)) return fail('Invalid QR identifier or activation code.',400);
+    const purpose=data.status==='active'?'update':'activate';
+    return ok({identifier:data.qr_identifier,active:purpose==='update',token:makeToken({id:data.id,hash:data.activation_code_hash,purpose},process.env.ACTIVATION_HASH_KEY!)});
   }catch(e){return errorResponse(e);}
 }

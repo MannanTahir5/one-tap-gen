@@ -73,6 +73,16 @@ begin
   get diagnostics v_count = row_count;
   return v_count=1;
 end; $$;
+create or replace function public.update_qr_destination(p_qr_id uuid, p_activation_hash text, p_destination text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare v_count integer;
+begin
+  update public.qr_codes set destination_url=p_destination, updated_at=now()
+  where id=p_qr_id and activation_code_hash=p_activation_hash
+    and status='active' and activation_code_consumed_at is not null;
+  get diagnostics v_count = row_count;
+  return v_count=1;
+end; $$;
 create or replace function public.admin_change_status(p_ids uuid[], p_action text)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare v_count integer;
@@ -141,11 +151,13 @@ create or replace function public.search_qr_codes(
 $$;
 -- Defensive: RPC default privilege is PUBLIC in PostgreSQL unless explicitly revoked.
 revoke all on function public.activate_qr_once(uuid,text,text) from public,anon,authenticated;
+revoke all on function public.update_qr_destination(uuid,text,text) from public,anon,authenticated;
 revoke all on function public.admin_change_status(uuid[],text) from public,anon,authenticated;
 revoke all on function public.admin_activate_qrs(uuid[],text) from public,anon,authenticated;
 revoke all on function public.check_public_rate_limit(text,integer,integer) from public,anon,authenticated;
 revoke all on function public.search_qr_codes(text,text,text,date,date,integer,integer,uuid) from public,anon,authenticated;
 grant execute on function public.activate_qr_once(uuid,text,text) to service_role;
+grant execute on function public.update_qr_destination(uuid,text,text) to service_role;
 grant execute on function public.admin_change_status(uuid[],text) to service_role;
 grant execute on function public.admin_activate_qrs(uuid[],text) to service_role;
 grant execute on function public.check_public_rate_limit(text,integer,integer) to service_role;

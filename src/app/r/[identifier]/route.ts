@@ -4,15 +4,20 @@ import {noStoreHeaders} from '@/lib/core';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const revalidate=0;
-export async function GET(_req:NextRequest,{params}:{params:Promise<{identifier:string}>}){
+export async function GET(req:NextRequest,{params}:{params:Promise<{identifier:string}>}){
   const {identifier}=await params;
   if(!/^(?:[A-HJ-NP-Z2-9]{6}|[A-HJ-NP-Z2-9]{8}|[A-HJ-NP-Z2-9]{16})$/i.test(identifier)) return statusPage('This QR code was not found.',404);
   try {
-    const {data,error}=await serviceDb().from('qr_codes').select('status,destination_url').eq('qr_identifier',identifier).maybeSingle();
+    const normalizedIdentifier=identifier.toUpperCase();
+    const {data,error}=await serviceDb().from('qr_codes').select('status,destination_url').eq('qr_identifier',normalizedIdentifier).maybeSingle();
     if(error) throw error;
     if(!data) return statusPage('This QR code was not found.',404);
     if(data.status==='disabled') return statusPage('This QR code is currently disabled.',403);
-    if(data.status!=='active'||!data.destination_url) return statusPage('This QR code has not been activated yet.',200);
+    if(data.status!=='active'||!data.destination_url) {
+      const response=NextResponse.redirect(new URL(`/activate?identifier=${encodeURIComponent(normalizedIdentifier)}`,req.url),302);
+      for(const [key,value] of Object.entries(noStoreHeaders)) response.headers.set(key,value);
+      return response;
+    }
     const response=NextResponse.redirect(data.destination_url,302);
     for(const [key,value] of Object.entries(noStoreHeaders)) response.headers.set(key,value);
     response.headers.set('CDN-Cache-Control','no-store');

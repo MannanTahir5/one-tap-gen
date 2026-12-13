@@ -2,7 +2,7 @@ import {randomBytes, createCipheriv, createDecipheriv, createHmac, timingSafeEqu
 
 export function makeIdentifier(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = randomBytes(8);
+  const bytes = randomBytes(6);
 
   return Array.from(bytes, b => alphabet[b & 31]).join('');
 }
@@ -71,12 +71,13 @@ export function validDestination(value:unknown,baseUrl:string):string {
   if(url.origin===own.origin && (url.pathname.startsWith('/r/') || url.pathname.startsWith('/activate'))) throw new Error('Cannot redirect to an ONETAPGEN redirect or activation page.');
   return url.toString();
 }
-export function makeToken(payload:{id:string; hash:string},key:string,seconds=600):string {
-  const data=Buffer.from(JSON.stringify({...payload,exp:Math.floor(Date.now()/1000)+seconds,nonce:randomBytes(12).toString('base64url')})).toString('base64url');
+export type ActivationPurpose='activate'|'update';
+export function makeToken(payload:{id:string; hash:string; purpose?:ActivationPurpose},key:string,seconds=600):string {
+  const data=Buffer.from(JSON.stringify({...payload,purpose:payload.purpose||'activate',exp:Math.floor(Date.now()/1000)+seconds,nonce:randomBytes(12).toString('base64url')})).toString('base64url');
   const signature=createHmac('sha256',key).update('activation-session:'+data).digest('base64url');
   return `${data}.${signature}`;
 }
-export function verifyToken(token:unknown,key:string):{id:string;hash:string}|null {
+export function verifyToken(token:unknown,key:string):{id:string;hash:string;purpose:ActivationPurpose}|null {
   if(typeof token!=='string' || token.length>1500) return null;
   const [data,sig,...extra]=token.split('.');
   if(!data||!sig||extra.length) return null;
@@ -87,8 +88,8 @@ export function verifyToken(token:unknown,key:string):{id:string;hash:string}|nu
   try {
     const value=JSON.parse(Buffer.from(data,'base64url').toString());
     if(typeof value.exp!=='number'||value.exp<Math.floor(Date.now()/1000)||value.exp>Math.floor(Date.now()/1000)+601) return null;
-    if(typeof value.id!=='string'||typeof value.hash!=='string'||!/^[a-f0-9]{64}$/.test(value.hash)||!/^[0-9a-f-]{36}$/.test(value.id)) return null;
-    return {id:value.id,hash:value.hash};
+    if(typeof value.id!=='string'||typeof value.hash!=='string'||!/^[a-f0-9]{64}$/.test(value.hash)||!/^[0-9a-f-]{36}$/.test(value.id)||!['activate','update'].includes(value.purpose)) return null;
+    return {id:value.id,hash:value.hash,purpose:value.purpose};
   } catch {return null;}
 }
 export const noStoreHeaders={'Cache-Control':'no-store, no-cache, max-age=0, must-revalidate','Pragma':'no-cache','Expires':'0'};

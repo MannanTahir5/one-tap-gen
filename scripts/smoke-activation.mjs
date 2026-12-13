@@ -1,4 +1,4 @@
-// Optional DESTRUCTIVE end-to-end check: activates ONE fresh QR using its code.
+// Optional DESTRUCTIVE end-to-end check: activates and updates ONE fresh QR using its code.
 // Windows PowerShell:
 // $env:APP_BASE_URL='http://localhost:3000'
 // $env:TEST_QR_IDENTIFIER='YOUR-FRESH-QR-IDENTIFIER'
@@ -19,9 +19,13 @@ if(!a.r.ok)throw new Error('Verification failed: '+JSON.stringify(a.data));
 const b=await post('/api/activate/complete',{token:a.data.token,url:dest});
 if(!b.r.ok)throw new Error('Activation failed: '+JSON.stringify(b.data));
 const c=await post('/api/activate/verify',{identifier,code});
-if(c.r.ok)throw new Error('FAIL: activated QR identifier is still available');
+if(!c.r.ok||c.data.active!==true)throw new Error('FAIL: active QR could not be verified for destination updates');
+const updatedDestination=new URL(dest);
+updatedDestination.searchParams.set('onetapgen-smoke-update',Date.now().toString());
+const d=await post('/api/activate/complete',{token:c.data.token,url:updatedDestination.toString()});
+if(!d.r.ok||d.data.updated!==true)throw new Error('Destination update failed: '+JSON.stringify(d.data));
 const r=await fetch(new URL('/r/'+a.data.identifier,base),{redirect:'manual'});
 if(r.status!==302)throw new Error('Expected HTTP 302, got '+r.status);
-if(r.headers.get('location')!==new URL(dest).toString())throw new Error('Redirect destination mismatch');
+if(r.headers.get('location')!==updatedDestination.toString())throw new Error('Updated redirect destination mismatch');
 if(!r.headers.get('cache-control')?.includes('no-store'))throw new Error('Missing no-store header');
-console.log('PASS: verify identifier and code → activate → reject reuse → redirect HTTP 302 with no-store');
+console.log('PASS: verify identifier and code → activate → update destination → redirect HTTP 302 with no-store');

@@ -5,10 +5,10 @@ import {makeIdentifier,normalizeIdentifier,makeActivationCode,normalizeCode,code
 const key='test-only-hmac-key-not-for-production';
 const encryptionKey=randomBytes(32).toString('base64');
 const own='https://onetapgen.com';
-test('new identifiers are URL-safe, 8 characters, and unique in a sample',()=>{
+test('new identifiers are URL-safe, 6 characters, and unique in a sample',()=>{
  const ids=Array.from({length:10000},makeIdentifier);
  assert.equal(new Set(ids).size,ids.length);
- assert.ok(ids.every(x=>/^[A-HJ-NP-Z2-9]{8}$/.test(x)));
+ assert.ok(ids.every(x=>/^[A-HJ-NP-Z2-9]{6}$/.test(x)));
 });
 test('QR identifiers normalize and retain support for existing lengths',()=>{
  assert.equal(normalizeIdentifier(' abc234 '),'ABC234');
@@ -48,7 +48,9 @@ test('unsafe URL schemes and credential-bearing links are blocked',()=>{
 test('activation session tokens are signed, expiry enforced, and tampering rejected',()=>{
  const payload={id:'4f49c21a-34e3-41fb-979c-1dde4d783ff1',hash:'c'.repeat(64)};
  const token=makeToken(payload,key,60);
- assert.deepEqual(verifyToken(token,key),payload);
+ assert.deepEqual(verifyToken(token,key),{...payload,purpose:'activate'});
+ const updateToken=makeToken({...payload,purpose:'update'},key,60);
+ assert.deepEqual(verifyToken(updateToken,key),{...payload,purpose:'update'});
  assert.equal(verifyToken(token+'tamper',key),null);
  assert.equal(verifyToken(token,key+'bad'),null);
  assert.equal(verifyToken(makeToken(payload,key,-1),key),null);
