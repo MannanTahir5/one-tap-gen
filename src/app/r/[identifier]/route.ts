@@ -1,5 +1,5 @@
 import {NextRequest,NextResponse} from 'next/server';
-import {serviceDb} from '@/lib/supabase';
+import {baseUrl, serviceDb} from '@/lib/supabase';
 import {noStoreHeaders} from '@/lib/core';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -14,7 +14,7 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{identifier:s
     if(!data) return statusPage('This QR code was not found.',404);
     if(data.status==='disabled') return statusPage('This QR code is currently disabled.',403);
     if(data.status!=='active'||!data.destination_url) {
-      const response=NextResponse.redirect(new URL(`/activate?identifier=${encodeURIComponent(normalizedIdentifier)}`,req.url),302);
+      const response=NextResponse.redirect(new URL(`/activate?identifier=${encodeURIComponent(normalizedIdentifier)}`,baseUrl()),302);
       for(const [key,value] of Object.entries(noStoreHeaders)) response.headers.set(key,value);
       return response;
     }
